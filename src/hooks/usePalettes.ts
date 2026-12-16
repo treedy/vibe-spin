@@ -1,10 +1,11 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { DEFAULT_PALETTES, type Palette } from '../data/palettes';
+import { generateId } from '../utils/id';
 
 const PALETTES_KEY = 'vibe-spin:palettes';
 
 function genId(): string {
-  return crypto.randomUUID();
+  return generateId();
 }
 
 function loadCustomPalettes(): Palette[] {

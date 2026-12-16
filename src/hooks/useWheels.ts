@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import type { Segment } from './useSegments';
 import { nextSegmentColor } from '../utils/colorUtils';
+import { generateId } from '../utils/id';
 
 const WHEELS_KEY = 'vibe-spin:wheels';
 const ACTIVE_KEY = 'vibe-spin:activeWheelId';
@@ -21,7 +22,7 @@ interface WheelsState {
 }
 
 function genId(): string {
-  return crypto.randomUUID();
+  return generateId();
 }
 
 function makeDefaultSegments(): Segment[] {

@@ -1,0 +1,54 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { QueryResult } from 'pg';
+import {
+  buildPoolConfig,
+  checkDatabaseConnection,
+  type Queryable,
+} from './pool.js';
+
+describe('db pool helpers', () => {
+  it('builds PoolConfig without ssl when ssl is disabled', () => {
+    const poolConfig = buildPoolConfig({
+      url: 'postgres://user:pass@localhost:5432/vibespin',
+      poolMax: 12,
+      idleTimeoutMs: 20_000,
+      connectionTimeoutMs: 4_000,
+      ssl: false,
+      sslRejectUnauthorized: true,
+    });
+
+    expect(poolConfig).toEqual({
+      connectionString: 'postgres://user:pass@localhost:5432/vibespin',
+      max: 12,
+      idleTimeoutMillis: 20_000,
+      connectionTimeoutMillis: 4_000,
+    });
+  });
+
+  it('builds PoolConfig with ssl options when ssl is enabled', () => {
+    const poolConfig = buildPoolConfig({
+      url: 'postgres://user:pass@localhost:5432/vibespin',
+      poolMax: 10,
+      idleTimeoutMs: 30_000,
+      connectionTimeoutMs: 5_000,
+      ssl: true,
+      sslRejectUnauthorized: false,
+    });
+
+    expect(poolConfig.ssl).toEqual({ rejectUnauthorized: false });
+  });
+
+  it('checks database connection safely', async () => {
+    const okDb: Queryable = {
+      query: vi.fn(async () => ({ rows: [] }) as unknown as QueryResult),
+    };
+    const badDb: Queryable = {
+      query: vi.fn(async () => {
+        throw new Error('ECONNREFUSED');
+      }),
+    };
+
+    expect(await checkDatabaseConnection(okDb)).toBe(true);
+    expect(await checkDatabaseConnection(badDb)).toBe(false);
+  });
+});
