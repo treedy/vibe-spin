@@ -1,16 +1,28 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import type { ServerConfig } from './config.js';
+import {
+  AuthService,
+  createOptionalAuthMiddleware,
+  type AppEnv,
+} from './auth/index.js';
+import {
+  createDefaultAuthConfig,
+  type AuthConfig,
+  type ServerConfig,
+} from './config.js';
 import type { Queryable } from './db/pool.js';
+import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
 
 export interface AppDependencies {
   db: Queryable;
   config: Pick<ServerConfig, 'corsOrigin' | 'nodeEnv'> & {
     staticDir?: string | null;
+    auth?: AuthConfig;
   };
   healthCheckTimeoutMs?: number | undefined;
+  authService?: AuthService | undefined;
 }
 
 function isApiPath(path: string): boolean {
@@ -21,15 +33,18 @@ export function createApp({
   db,
   config,
   healthCheckTimeoutMs,
-}: AppDependencies): Hono {
-  const app = new Hono();
+  authService: providedAuthService,
+}: AppDependencies): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
 
-  if (config.corsOrigin) {
-    const allowedOrigins = config.corsOrigin
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean);
+  const allowedOrigins = config.corsOrigin
+    ? config.corsOrigin
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+    : [];
 
+  if (allowedOrigins.length > 0) {
     app.use(
       '/api/*',
       cors({
@@ -41,9 +56,28 @@ export function createApp({
     );
   }
 
+  const authConfig =
+    config.auth ?? createDefaultAuthConfig({ nodeEnv: config.nodeEnv });
+  const authService = providedAuthService ?? new AuthService(db, authConfig);
+  const optionalAuth = createOptionalAuthMiddleware(authService, {
+    nodeEnv: config.nodeEnv,
+  });
+
   app.route(
     '/api/health',
     createHealthRouter(db, { timeoutMs: healthCheckTimeoutMs })
+  );
+
+  app.use('/api/*', async (c, next) => {
+    if (c.req.path === '/api/health' || c.req.path.startsWith('/api/health/')) {
+      return next();
+    }
+    return optionalAuth(c, next);
+  });
+
+  app.route(
+    '/api/auth',
+    createAuthRouter(authService, { allowedOrigins, nodeEnv: config.nodeEnv })
   );
 
   if (config.staticDir) {

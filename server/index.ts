@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { serve } from '@hono/node-server';
-import { loadConfig } from './config.js';
+import { AuthService } from './auth/index.js';
+import { loadConfig, OIDC_PROVIDERS } from './config.js';
 import { createApp } from './app.js';
 import {
   checkDatabaseConnection,
@@ -35,7 +36,48 @@ async function start(): Promise<void> {
     );
   }
 
-  const app = createApp({ db: pool, config });
+  const enabledProviders = OIDC_PROVIDERS.filter(
+    (provider) => config.auth.providers[provider] !== null
+  );
+  if (enabledProviders.length > 0) {
+    console.log(
+      `[server] OIDC providers enabled: ${enabledProviders.join(', ')}`
+    );
+  } else {
+    console.log(
+      '[server] No OIDC providers configured; running with authentication disabled'
+    );
+  }
+
+  if (
+    config.auth.providers.apple !== null &&
+    new URL(config.auth.publicUrl).protocol !== 'https:'
+  ) {
+    console.warn(
+      `[server] Apple OIDC is enabled with non-HTTPS APP_PUBLIC_URL (${config.auth.publicUrl}); Apple requires HTTPS redirect URIs and SameSite=None; Secure cookies for form_post callbacks`
+    );
+  }
+
+  const authService = new AuthService(pool, config.auth);
+  const app = createApp({ db: pool, config, authService });
+
+  const SESSION_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+  let sessionCleanupRunning = false;
+  const sessionCleanupTimer = setInterval(async () => {
+    if (sessionCleanupRunning) return;
+    sessionCleanupRunning = true;
+    try {
+      const deleted = await authService.deleteExpiredSessions();
+      if (deleted > 0) {
+        console.log(`[server] Cleaned up ${deleted} expired session(s)`);
+      }
+    } catch (err) {
+      console.error('[server] Expired session cleanup failed:', err);
+    } finally {
+      sessionCleanupRunning = false;
+    }
+  }, SESSION_CLEANUP_INTERVAL_MS);
+  sessionCleanupTimer.unref();
 
   const server = serve(
     {
@@ -55,6 +97,7 @@ async function start(): Promise<void> {
   const shutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearInterval(sessionCleanupTimer);
     console.log(`[server] Received ${signal}, shutting down...`);
 
     const forceExitTimer = setTimeout(async () => {
