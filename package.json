@@ -8,8 +8,14 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
-    "lint": "eslint \"src/**/*.{ts,tsx}\" --ext .ts,.tsx --max-warnings=0",
+    "dev:server": "tsx watch server/index.ts",
+    "build": "tsc && vite build && tsc -p tsconfig.server.json && node scripts/copy-server-assets.mjs",
+    "build:client": "tsc && vite build",
+    "build:server": "tsc -p tsconfig.server.json && node scripts/copy-server-assets.mjs",
+    "start:server": "node dist/server/index.js",
+    "db:migrate": "tsx server/db/migrate-cli.ts",
+    "db:migrate:prod": "node dist/server/db/migrate-cli.js",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" \"server/**/*.ts\" --max-warnings=0",
     "format": "prettier --write --ignore-unknown .",
     "preview": "vite preview",
     "test:unit": "vitest --run",
@@ -34,8 +40,12 @@
     "*.{css,json,md,cjs,yml,yaml}": "prettier --write"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "dotenv": "^18.0.10",
     "framer-motion": "^12.35.2",
+    "hono": "^5.0.3",
     "lucide-react": "^0.575.0",
+    "pg": "^8.23.1",
     "react": "^19.2.4",
     "react-dom": "^19.2.4"
   },
@@ -49,6 +59,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^25.4.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@typescript-eslint/eslint-plugin": "8.57.0",
@@ -62,6 +73,7 @@
     "jsdom": "^28.1.0",
     "lint-staged": "16.3.3",
     "prettier": "3.8.1",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^7.3.1",
     "vitest": "^4.0.18"
