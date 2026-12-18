@@ -21,6 +21,7 @@ describe('server config', () => {
         poolMax: 10,
         idleTimeoutMs: 30_000,
         connectionTimeoutMs: 5_000,
+        queryTimeoutMs: 5_000,
         ssl: false,
         sslRejectUnauthorized: true,
       },
@@ -39,6 +40,7 @@ describe('server config', () => {
       DATABASE_POOL_MAX: '25',
       DATABASE_POOL_IDLE_TIMEOUT_MS: '60000',
       DATABASE_CONNECTION_TIMEOUT_MS: '10000',
+      DATABASE_QUERY_TIMEOUT_MS: '8000',
       DATABASE_SSL: 'true',
       DATABASE_SSL_REJECT_UNAUTHORIZED: 'false',
     });
@@ -55,6 +57,7 @@ describe('server config', () => {
         poolMax: 25,
         idleTimeoutMs: 60_000,
         connectionTimeoutMs: 10_000,
+        queryTimeoutMs: 8_000,
         ssl: true,
         sslRejectUnauthorized: false,
       },
@@ -84,5 +87,8 @@ describe('server config', () => {
     expect(() => loadConfig({ ...baseEnv, DATABASE_POOL_MAX: '0' })).toThrow(
       /DATABASE_POOL_MAX/
     );
+    expect(() =>
+      loadConfig({ ...baseEnv, DATABASE_QUERY_TIMEOUT_MS: '0' })
+    ).toThrow(/DATABASE_QUERY_TIMEOUT_MS/);
   });
 });

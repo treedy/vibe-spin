@@ -40,12 +40,31 @@ async function start(): Promise<void> {
     }
   );
 
+  const SHUTDOWN_TIMEOUT_MS = 10_000;
   let shuttingDown = false;
   const shutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[server] Received ${signal}, shutting down...`);
+
+    const forceExitTimer = setTimeout(async () => {
+      console.warn(
+        '[server] Graceful shutdown timed out; forcing remaining connections closed'
+      );
+      if ('closeAllConnections' in server) {
+        server.closeAllConnections();
+      }
+      try {
+        await pool.end();
+      } catch (err) {
+        console.error('[server] Error closing Postgres pool:', err);
+      }
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    forceExitTimer.unref();
+
     server.close(async () => {
+      clearTimeout(forceExitTimer);
       try {
         await pool.end();
         console.log('[server] Shutdown complete');
@@ -55,6 +74,10 @@ async function start(): Promise<void> {
         process.exit(1);
       }
     });
+
+    if ('closeIdleConnections' in server) {
+      server.closeIdleConnections();
+    }
   };
 
   process.on('SIGINT', () => shutdown('SIGINT'));

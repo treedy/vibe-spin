@@ -8,11 +8,18 @@ export interface HealthResponse {
   timestamp: string;
 }
 
-export function createHealthRouter(db: Queryable): Hono {
+export interface HealthRouterOptions {
+  timeoutMs?: number | undefined;
+}
+
+export function createHealthRouter(
+  db: Queryable,
+  options: HealthRouterOptions = {}
+): Hono {
   const health = new Hono();
 
   health.get('/', async (c) => {
-    const dbReady = await checkDatabaseConnection(db);
+    const dbReady = await checkDatabaseConnection(db, options.timeoutMs);
     const body: HealthResponse = {
       status: dbReady ? 'ok' : 'degraded',
       service: 'vibe-spin-api',

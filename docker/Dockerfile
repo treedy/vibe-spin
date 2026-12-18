@@ -1,46 +1,28 @@
-# Stage 1: Install dependencies and build frontend SPA + Hono backend
-FROM node:24-bookworm-slim AS builder
+# Start from a small Debian image
+FROM debian:trixie-20260223-slim
 
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
+ENV DEBIAN_FRONTEND=noninteractive
 
-RUN corepack enable && corepack prepare pnpm@10.30.3 --activate
+# Install curl and ca-certificates for downloading the websitino binary
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends ca-certificates curl \
+	&& rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
+WORKDIR /srv/www
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN HUSKY=0 pnpm install --frozen-lockfile
+# Download the prebuilt Linux websitino binary and make it executable
+RUN curl -fsSL -o /usr/local/bin/websitino https://trikko.github.io/websitino/linux/websitino \
+	&& chmod 755 /usr/local/bin/websitino \
+  && useradd --no-create-home --shell /usr/sbin/nologin vibespin
 
-COPY tsconfig.json tsconfig.server.json vite.config.ts index.html ./
-COPY src/ ./src/
-COPY server/ ./server/
-COPY scripts/ ./scripts/
+# Copy the built static site into the image
+COPY --chown=root:vibespin build/ /srv/www/
 
-RUN pnpm run build \
-  && pnpm prune --prod --ignore-scripts
-
-# Stage 2: Minimal runtime image serving both the SPA and /api/* backend
-FROM node:24-bookworm-slim AS runtime
-
-ENV NODE_ENV=production \
-    HOST=0.0.0.0 \
-    PORT=8080 \
-    STATIC_DIR=/app/build
-
-WORKDIR /app
-
-RUN useradd --no-create-home --shell /usr/sbin/nologin vibespin
-
-COPY --from=builder --chown=root:vibespin /app/package.json ./
-COPY --from=builder --chown=root:vibespin /app/node_modules ./node_modules
-COPY --from=builder --chown=root:vibespin /app/dist/server ./dist/server
-COPY --from=builder --chown=root:vibespin /app/build ./build
-
+# Use an unpriveledged user
 USER vibespin
 
+# Expose default HTTP port
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 8080) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-
-CMD ["node", "dist/server/index.js"]
+# Run websitino serving the copied site on port 8080
+ENTRYPOINT ["/usr/local/bin/websitino", "/srv/www", "--port", "8080", "--index"]

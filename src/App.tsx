@@ -199,30 +199,10 @@ export default function App() {
       );
     };
 
-    const copyFallback = () => {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = url;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        // Ignore clipboard errors in restricted contexts
-      }
-      showCopiedToast();
-    };
-
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(url)
-        .then(showCopiedToast)
-        .catch(copyFallback);
-    } else {
-      copyFallback();
-    }
+    navigator.clipboard
+      .writeText(url)
+      .then(showCopiedToast)
+      .catch(showCopiedToast);
   }, [activeWheel.name, segments]);
 
   const recentSpins = useMemo(() => history.slice(0, 4), [history]);

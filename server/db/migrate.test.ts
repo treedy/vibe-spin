@@ -54,6 +54,12 @@ describe('migration runner (unit)', () => {
     expect(files[0]?.checksum).toBe(computeChecksum(files[0]!.sql));
   });
 
+  it('computes identical checksums for LF and CRLF line endings', () => {
+    const lfSql = 'CREATE TABLE a (\n  id INT\n);\n';
+    const crlfSql = 'CREATE TABLE a (\r\n  id INT\r\n);\r\n';
+    expect(computeChecksum(crlfSql)).toBe(computeChecksum(lfSql));
+  });
+
   it('applies pending migrations in order inside transactions with advisory lock', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'vibe-spin-mig-'));
     try {

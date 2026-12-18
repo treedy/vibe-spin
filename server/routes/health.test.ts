@@ -53,6 +53,24 @@ describe('GET /api/health', () => {
     expect(body.database).toBe('disconnected');
   });
 
+  it('returns 503 degraded when Postgres hangs past health check timeout', async () => {
+    const hangingDb: Queryable = {
+      query: vi.fn(() => new Promise<QueryResult>(() => {})),
+    };
+    const app = createApp({
+      db: hangingDb,
+      config: { corsOrigin: null, nodeEnv: 'test' },
+      healthCheckTimeoutMs: 25,
+    });
+
+    const res = await app.request('/api/health');
+    expect(res.status).toBe(503);
+
+    const body = (await res.json()) as HealthResponse;
+    expect(body.status).toBe('degraded');
+    expect(body.database).toBe('disconnected');
+  });
+
   it('returns 404 JSON for unknown routes', async () => {
     const db = createMockDb(true);
     const app = createApp({

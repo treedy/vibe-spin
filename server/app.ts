@@ -10,13 +10,18 @@ export interface AppDependencies {
   config: Pick<ServerConfig, 'corsOrigin' | 'nodeEnv'> & {
     staticDir?: string | null;
   };
+  healthCheckTimeoutMs?: number | undefined;
 }
 
 function isApiPath(path: string): boolean {
   return path === '/api' || path.startsWith('/api/');
 }
 
-export function createApp({ db, config }: AppDependencies): Hono {
+export function createApp({
+  db,
+  config,
+  healthCheckTimeoutMs,
+}: AppDependencies): Hono {
   const app = new Hono();
 
   if (config.corsOrigin) {
@@ -36,7 +41,10 @@ export function createApp({ db, config }: AppDependencies): Hono {
     );
   }
 
-  app.route('/api/health', createHealthRouter(db));
+  app.route(
+    '/api/health',
+    createHealthRouter(db, { timeoutMs: healthCheckTimeoutMs })
+  );
 
   if (config.staticDir) {
     const staticMiddleware = serveStatic({ root: config.staticDir });

@@ -5,6 +5,7 @@ export interface DatabaseConfig {
   poolMax: number;
   idleTimeoutMs: number;
   connectionTimeoutMs: number;
+  queryTimeoutMs: number;
   ssl: boolean;
   sslRejectUnauthorized: boolean;
 }
@@ -109,6 +110,12 @@ export function loadDatabaseConfig(env: EnvMap = process.env): DatabaseConfig {
     connectionTimeoutMs: parseInteger(
       env.DATABASE_CONNECTION_TIMEOUT_MS,
       'DATABASE_CONNECTION_TIMEOUT_MS',
+      5_000,
+      { min: 1 }
+    ),
+    queryTimeoutMs: parseInteger(
+      env.DATABASE_QUERY_TIMEOUT_MS,
+      'DATABASE_QUERY_TIMEOUT_MS',
       5_000,
       { min: 1 }
     ),

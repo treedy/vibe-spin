@@ -34,7 +34,8 @@ export interface MigrationPoolLike {
 }
 
 export function computeChecksum(sql: string): string {
-  return createHash('sha256').update(sql, 'utf8').digest('hex');
+  const normalized = sql.replace(/\r\n/g, '\n');
+  return createHash('sha256').update(normalized, 'utf8').digest('hex');
 }
 
 export async function loadMigrationFiles(
@@ -44,7 +45,7 @@ export async function loadMigrationFiles(
   const sqlFiles = entries
     .filter((entry) => entry.isFile() && entry.name.endsWith('.sql'))
     .map((entry) => entry.name)
-    .sort((a, b) => a.localeCompare(b));
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
   const migrations: MigrationFile[] = [];
   for (const filename of sqlFiles) {

@@ -13,6 +13,7 @@ describe('db pool helpers', () => {
       poolMax: 12,
       idleTimeoutMs: 20_000,
       connectionTimeoutMs: 4_000,
+      queryTimeoutMs: 6_000,
       ssl: false,
       sslRejectUnauthorized: true,
     });
@@ -22,6 +23,7 @@ describe('db pool helpers', () => {
       max: 12,
       idleTimeoutMillis: 20_000,
       connectionTimeoutMillis: 4_000,
+      query_timeout: 6_000,
     });
   });
 
@@ -31,6 +33,7 @@ describe('db pool helpers', () => {
       poolMax: 10,
       idleTimeoutMs: 30_000,
       connectionTimeoutMs: 5_000,
+      queryTimeoutMs: 5_000,
       ssl: true,
       sslRejectUnauthorized: false,
     });
@@ -50,5 +53,14 @@ describe('db pool helpers', () => {
 
     expect(await checkDatabaseConnection(okDb)).toBe(true);
     expect(await checkDatabaseConnection(badDb)).toBe(false);
+  });
+
+  it('returns false promptly when database query hangs past timeout', async () => {
+    const hangingDb: Queryable = {
+      query: vi.fn(() => new Promise<QueryResult>(() => {})),
+    };
+
+    const result = await checkDatabaseConnection(hangingDb, 25);
+    expect(result).toBe(false);
   });
 });
