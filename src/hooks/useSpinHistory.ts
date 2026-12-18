@@ -33,7 +33,7 @@ export function useSpinHistory() {
       id: crypto.randomUUID(),
       ts: Date.now(),
     };
-    setHistory((prev) => {
+    setHistory(prev => {
       const updated = [newEntry, ...prev].slice(0, MAX_ENTRIES);
       saveHistory(updated);
       return updated;
