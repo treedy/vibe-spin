@@ -1,11 +1,11 @@
 import 'dotenv/config';
 import { loadDatabaseConfig } from '../config.js';
-import { createPool } from './pool.js';
+import { createMigrationPool } from './pool.js';
 import { runMigrations } from './migrate.js';
 
 async function main(): Promise<void> {
   const dbConfig = loadDatabaseConfig();
-  const pool = createPool(dbConfig);
+  const pool = createMigrationPool(dbConfig);
 
   try {
     const result = await runMigrations(pool);

@@ -8,7 +8,7 @@ export const DEFAULT_MIGRATIONS_DIR = fileURLToPath(
   new URL('./migrations', import.meta.url)
 );
 
-const MIGRATION_LOCK_ID = 782461938;
+export const MIGRATION_LOCK_ID = 782461938;
 
 export interface MigrationFile {
   version: string;

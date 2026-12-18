@@ -5,12 +5,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Pool, type QueryResult } from 'pg';
 import {
   DEFAULT_MIGRATIONS_DIR,
+  MIGRATION_LOCK_ID,
   computeChecksum,
   loadMigrationFiles,
   runMigrations,
   type MigrationPoolLike,
 } from './migrate.js';
 import { createApp } from '../app.js';
+import { createMigrationPool } from './pool.js';
 
 function createFakeMigrationPool(options: {
   appliedRows?: Array<{ version: string; checksum: string }>;
@@ -180,6 +182,48 @@ describe.skipIf(!testDbUrl)(
       const second = await runMigrations(pool);
       expect(second.applied).toEqual([]);
       expect(second.skipped).toEqual(['001_initial_schema.sql']);
+    });
+
+    it('waits past database queryTimeoutMs when another instance holds the migration lock', async () => {
+      const migrationPool = createMigrationPool({
+        url: testDbUrl!,
+        poolMax: 2,
+        idleTimeoutMs: 5_000,
+        connectionTimeoutMs: 5_000,
+        queryTimeoutMs: 100,
+        ssl: false,
+        sslRejectUnauthorized: true,
+      });
+      const lockHolder = await pool.connect();
+
+      try {
+        await lockHolder.query('SELECT pg_advisory_lock($1)', [
+          MIGRATION_LOCK_ID,
+        ]);
+        const releaseTimer = setTimeout(() => {
+          void lockHolder
+            .query('SELECT pg_advisory_unlock($1)', [MIGRATION_LOCK_ID])
+            .catch(() => {});
+        }, 250);
+
+        try {
+          const result = await runMigrations(migrationPool);
+          expect(result.applied).toEqual([]);
+          expect(result.skipped).toEqual(['001_initial_schema.sql']);
+        } finally {
+          clearTimeout(releaseTimer);
+        }
+      } finally {
+        try {
+          await lockHolder.query('SELECT pg_advisory_unlock($1)', [
+            MIGRATION_LOCK_ID,
+          ]);
+        } catch {
+          // Ignore if already unlocked
+        }
+        lockHolder.release();
+        await migrationPool.end();
+      }
     });
 
     it('enforces schema tables, constraints, deduplication, and cascades', async () => {

@@ -3,6 +3,7 @@ import type { QueryResult } from 'pg';
 import {
   buildPoolConfig,
   checkDatabaseConnection,
+  createMigrationPool,
   type Queryable,
 } from './pool.js';
 
@@ -39,6 +40,43 @@ describe('db pool helpers', () => {
     });
 
     expect(poolConfig.ssl).toEqual({ rejectUnauthorized: false });
+  });
+
+  it('omits query_timeout when queryTimeout is disabled', () => {
+    const poolConfig = buildPoolConfig(
+      {
+        url: 'postgres://user:pass@localhost:5432/vibespin',
+        poolMax: 10,
+        idleTimeoutMs: 30_000,
+        connectionTimeoutMs: 5_000,
+        queryTimeoutMs: 5_000,
+        ssl: false,
+        sslRejectUnauthorized: true,
+      },
+      { queryTimeout: false }
+    );
+
+    expect(poolConfig.query_timeout).toBeUndefined();
+    expect('query_timeout' in poolConfig).toBe(false);
+  });
+
+  it('creates migration pool without query_timeout', async () => {
+    const migrationPool = createMigrationPool({
+      url: 'postgres://user:pass@localhost:5432/vibespin',
+      poolMax: 10,
+      idleTimeoutMs: 30_000,
+      connectionTimeoutMs: 5_000,
+      queryTimeoutMs: 5_000,
+      ssl: false,
+      sslRejectUnauthorized: true,
+    });
+
+    try {
+      expect(migrationPool.options.query_timeout).toBeUndefined();
+      expect('query_timeout' in migrationPool.options).toBe(false);
+    } finally {
+      await migrationPool.end();
+    }
   });
 
   it('checks database connection safely', async () => {

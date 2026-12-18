@@ -15,14 +15,29 @@ export interface Queryable {
 
 export const DEFAULT_HEALTH_CHECK_TIMEOUT_MS = 3_000;
 
-export function buildPoolConfig(config: DatabaseConfig): PoolConfig {
+export interface CreatePoolOptions {
+  /**
+   * Apply `config.queryTimeoutMs` to queries executed through this pool.
+   * Defaults to `true`. Set to `false` for migration pools so advisory locks
+   * and long-running DDL statements are not aborted by the app query timeout.
+   */
+  queryTimeout?: boolean | undefined;
+}
+
+export function buildPoolConfig(
+  config: DatabaseConfig,
+  options: CreatePoolOptions = {}
+): PoolConfig {
   const poolConfig: PoolConfig = {
     connectionString: config.url,
     max: config.poolMax,
     idleTimeoutMillis: config.idleTimeoutMs,
     connectionTimeoutMillis: config.connectionTimeoutMs,
-    query_timeout: config.queryTimeoutMs,
   };
+
+  if (options.queryTimeout !== false) {
+    poolConfig.query_timeout = config.queryTimeoutMs;
+  }
 
   if (config.ssl) {
     poolConfig.ssl = {
@@ -33,8 +48,11 @@ export function buildPoolConfig(config: DatabaseConfig): PoolConfig {
   return poolConfig;
 }
 
-export function createPool(config: DatabaseConfig): Pool {
-  const pool = new Pool(buildPoolConfig(config));
+export function createPool(
+  config: DatabaseConfig,
+  options: CreatePoolOptions = {}
+): Pool {
+  const pool = new Pool(buildPoolConfig(config, options));
 
   pool.on('error', (err) => {
     console.error(
@@ -44,6 +62,10 @@ export function createPool(config: DatabaseConfig): Pool {
   });
 
   return pool;
+}
+
+export function createMigrationPool(config: DatabaseConfig): Pool {
+  return createPool(config, { queryTimeout: false });
 }
 
 export async function checkDatabaseConnection(

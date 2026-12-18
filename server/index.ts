@@ -2,19 +2,29 @@ import 'dotenv/config';
 import { serve } from '@hono/node-server';
 import { loadConfig } from './config.js';
 import { createApp } from './app.js';
-import { checkDatabaseConnection, createPool } from './db/pool.js';
+import {
+  checkDatabaseConnection,
+  createMigrationPool,
+  createPool,
+} from './db/pool.js';
 import { runMigrations } from './db/migrate.js';
 
 async function start(): Promise<void> {
   const config = loadConfig();
-  const pool = createPool(config.database);
 
   if (config.autoMigrate) {
-    const result = await runMigrations(pool);
-    console.log(
-      `[server] Auto-migrations complete (applied: ${result.applied.length}, skipped: ${result.skipped.length})`
-    );
+    const migrationPool = createMigrationPool(config.database);
+    try {
+      const result = await runMigrations(migrationPool);
+      console.log(
+        `[server] Auto-migrations complete (applied: ${result.applied.length}, skipped: ${result.skipped.length})`
+      );
+    } finally {
+      await migrationPool.end();
+    }
   }
+
+  const pool = createPool(config.database);
 
   const dbConnected = await checkDatabaseConnection(pool);
   if (dbConnected) {
