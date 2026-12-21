@@ -95,6 +95,7 @@ export function createApp({
     createHistoryRouter({
       authService,
       repository: historyRepository,
+      allowedOrigins,
       nodeEnv: config.nodeEnv,
     })
   );

@@ -15,6 +15,7 @@ export const DEFAULT_HISTORY_LIMIT = 200;
 export const MAX_HISTORY_LIMIT = 500;
 export const MAX_HISTORY_OFFSET = 1_000_000;
 export const MAX_BATCH_SIZE = 500;
+export const MAX_HISTORY_BODY_BYTES = 1024 * 1024;
 export const MAX_ID_LENGTH = 128;
 export const MAX_WHEEL_NAME_LENGTH = 200;
 export const MAX_LABEL_LENGTH = 200;

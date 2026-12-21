@@ -15,6 +15,7 @@ import type { Queryable } from '../db/pool.js';
 import {
   DEFAULT_HISTORY_LIMIT,
   MAX_BATCH_SIZE,
+  MAX_HISTORY_BODY_BYTES,
   MAX_HISTORY_LIMIT,
   MAX_ID_LENGTH,
   MAX_LABEL_LENGTH,
@@ -801,6 +802,166 @@ describe('Spin History API routes (/api/history)', () => {
         entries: [bobOnlyEntry, bobEntry],
         total: 2,
       });
+    });
+  });
+
+  describe('payload size limits and CSRF hardening', () => {
+    it('rejects oversized POST bodies (> MAX_HISTORY_BODY_BYTES) with 413 on /api/history and /api/history/sync', async () => {
+      const { app, aliceCookie } = await buildHarness();
+      const oversizedPayload = JSON.stringify({
+        entries: [
+          makeEntry({
+            label: 'x'.repeat(MAX_HISTORY_BODY_BYTES + 1024),
+          }),
+        ],
+      });
+
+      for (const path of ['/api/history', '/api/history/sync']) {
+        const res = await app.request(path, {
+          method: 'POST',
+          headers: {
+            Cookie: aliceCookie,
+            'Content-Type': 'application/json',
+          },
+          body: oversizedPayload,
+        });
+        expect(res.status).toBe(413);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(await res.json()).toMatchObject({
+          code: 'PAYLOAD_TOO_LARGE',
+        });
+      }
+    });
+
+    it('rejects non-JSON Content-Type on POST endpoints with 415 while accepting application/json with charset', async () => {
+      const { app, aliceCookie } = await buildHarness();
+      const entry = makeEntry({ id: 'ct-entry-1' });
+
+      for (const path of ['/api/history', '/api/history/sync']) {
+        const missingCt = await app.request(path, {
+          method: 'POST',
+          headers: { Cookie: aliceCookie },
+          body: JSON.stringify(entry),
+        });
+        expect(missingCt.status).toBe(415);
+        expect(await missingCt.json()).toMatchObject({
+          code: 'UNSUPPORTED_MEDIA_TYPE',
+        });
+
+        const textPlain = await app.request(path, {
+          method: 'POST',
+          headers: {
+            Cookie: aliceCookie,
+            'Content-Type': 'text/plain',
+          },
+          body: JSON.stringify(entry),
+        });
+        expect(textPlain.status).toBe(415);
+        expect(await textPlain.json()).toMatchObject({
+          code: 'UNSUPPORTED_MEDIA_TYPE',
+        });
+
+        const formEncoded = await app.request(path, {
+          method: 'POST',
+          headers: {
+            Cookie: aliceCookie,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: 'id=1&label=foo',
+        });
+        expect(formEncoded.status).toBe(415);
+      }
+
+      const jsonWithCharset = await app.request('/api/history', {
+        method: 'POST',
+        headers: {
+          Cookie: aliceCookie,
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: JSON.stringify(entry),
+      });
+      expect(jsonWithCharset.status).toBe(201);
+    });
+
+    it('rejects disallowed Origin headers on POST and DELETE with 403 while permitting configured origins', async () => {
+      const { app, aliceCookie, historyRepository } = await buildHarness();
+      const entry = makeEntry({ id: 'origin-entry-1' });
+
+      // Disallowed origins blocked on POST and DELETE
+      const blockedRequests: Array<[string, RequestInit]> = [
+        [
+          '/api/history',
+          {
+            method: 'POST',
+            headers: {
+              Cookie: aliceCookie,
+              'Content-Type': 'application/json',
+              Origin: 'https://evil.example.com',
+            },
+            body: JSON.stringify(entry),
+          },
+        ],
+        [
+          '/api/history/sync',
+          {
+            method: 'POST',
+            headers: {
+              Cookie: aliceCookie,
+              'Content-Type': 'application/json',
+              Origin: 'https://evil.example.com',
+            },
+            body: JSON.stringify({ entries: [entry] }),
+          },
+        ],
+        [
+          '/api/history/origin-entry-1',
+          {
+            method: 'DELETE',
+            headers: {
+              Cookie: aliceCookie,
+              Origin: 'https://evil.example.com',
+            },
+          },
+        ],
+        [
+          '/api/history',
+          {
+            method: 'DELETE',
+            headers: {
+              Cookie: aliceCookie,
+              Origin: 'https://evil.example.com',
+            },
+          },
+        ],
+      ];
+
+      for (const [path, init] of blockedRequests) {
+        const res = await app.request(path, init);
+        expect(res.status).toBe(403);
+        expect(await res.json()).toMatchObject({ code: 'FORBIDDEN_ORIGIN' });
+      }
+      expect(historyRepository.countForUser('user-alice')).toBe(0);
+
+      // Configured CORS origin is allowed
+      const allowedPost = await app.request('/api/history', {
+        method: 'POST',
+        headers: {
+          Cookie: aliceCookie,
+          'Content-Type': 'application/json',
+          Origin: 'https://app.example.com',
+        },
+        body: JSON.stringify(entry),
+      });
+      expect(allowedPost.status).toBe(201);
+
+      const allowedDelete = await app.request('/api/history/origin-entry-1', {
+        method: 'DELETE',
+        headers: {
+          Cookie: aliceCookie,
+          Origin: 'https://app.example.com',
+        },
+      });
+      expect(allowedDelete.status).toBe(200);
     });
   });
 });

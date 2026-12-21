@@ -1,6 +1,8 @@
-import type { QueryResult } from 'pg';
-import { describe, expect, it, vi } from 'vitest';
+import { Pool, type QueryResult } from 'pg';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { runMigrations } from '../db/migrate.js';
 import { PostgresHistoryRepository } from './repository.js';
+import { MAX_TIMESTAMP } from './validation.js';
 
 interface RecordedQuery {
   text: string;
@@ -232,3 +234,141 @@ describe('PostgresHistoryRepository', () => {
     expect(queries[0]?.values).toEqual(['user-uuid-1']);
   });
 });
+
+const testDbUrl = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!testDbUrl)(
+  'PostgresHistoryRepository (Postgres integration)',
+  () => {
+    let pool: Pool;
+    let repo: PostgresHistoryRepository;
+    let userAId: string;
+    let userBId: string;
+
+    beforeAll(async () => {
+      pool = new Pool({ connectionString: testDbUrl });
+      await runMigrations(pool);
+      repo = new PostgresHistoryRepository(pool);
+
+      const resA = await pool.query<{ id: string }>(
+        `INSERT INTO users (display_name) VALUES ('History Test User A') RETURNING id`
+      );
+      const resB = await pool.query<{ id: string }>(
+        `INSERT INTO users (display_name) VALUES ('History Test User B') RETURNING id`
+      );
+      userAId = resA.rows[0]!.id;
+      userBId = resB.rows[0]!.id;
+    });
+
+    afterAll(async () => {
+      if (userAId || userBId) {
+        await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [
+          [userAId, userBId].filter(Boolean),
+        ]);
+      }
+      await pool.end();
+    });
+
+    it('upserts single and batch entries idempotently, maps BIGINT ts, paginates, and enforces per-user isolation', async () => {
+      const single = await repo.upsertEntry(userAId, {
+        id: 'shared-id',
+        wheelName: 'Lunch',
+        label: 'Ramen',
+        color: '#e63946',
+        ts: MAX_TIMESTAMP,
+      });
+      expect(single).toEqual({
+        entry: {
+          id: 'shared-id',
+          wheelName: 'Lunch',
+          label: 'Ramen',
+          color: '#e63946',
+          ts: MAX_TIMESTAMP,
+        },
+        created: true,
+      });
+
+      // Re-upserting same (user_id, id) reports created: false without duplicate rows
+      const retry = await repo.upsertEntry(userAId, {
+        id: 'shared-id',
+        wheelName: 'Lunch',
+        label: 'Ramen Updated',
+        color: '#e63946',
+        ts: MAX_TIMESTAMP,
+      });
+      expect(retry.created).toBe(false);
+      expect(retry.entry.label).toBe('Ramen Updated');
+
+      // Batch UNNEST upsert with intra-batch duplicate + existing row
+      const batch = await repo.upsertEntries(userAId, [
+        {
+          id: 'shared-id',
+          wheelName: 'Lunch',
+          label: 'Ramen Final',
+          color: '#e63946',
+          ts: 1_700_000_003_000,
+        },
+        {
+          id: 'entry-b',
+          wheelName: 'Lunch',
+          label: 'Stale B',
+          color: '#111111',
+          ts: 1_700_000_001_000,
+        },
+        {
+          id: 'entry-b',
+          wheelName: 'Lunch',
+          label: 'Fresh B',
+          color: '#222222',
+          ts: 1_700_000_002_000,
+        },
+        {
+          id: 'entry-a',
+          wheelName: 'Lunch',
+          label: 'A',
+          color: '#333333',
+          ts: 1_700_000_001_000,
+        },
+      ]);
+      expect(batch.synced).toBe(3);
+      expect(batch.inserted).toBe(2);
+      expect(batch.updated).toBe(1);
+      expect(batch.entries.map((e) => e.id)).toEqual([
+        'shared-id',
+        'entry-b',
+        'entry-a',
+      ]);
+
+      // User B inserts colliding id without affecting User A
+      const userBInsert = await repo.upsertEntry(userBId, {
+        id: 'shared-id',
+        wheelName: 'Bob Wheel',
+        label: 'Bob Prize',
+        color: '#00ff00',
+        ts: 1_700_000_005_000,
+      });
+      expect(userBInsert.created).toBe(true);
+
+      // Pagination & ordering for User A
+      const page1 = await repo.listByUser(userAId, { limit: 2, offset: 0 });
+      expect(page1.total).toBe(3);
+      expect(page1.entries.map((e) => e.id)).toEqual(['shared-id', 'entry-b']);
+
+      const page2 = await repo.listByUser(userAId, { limit: 2, offset: 2 });
+      expect(page2.total).toBe(3);
+      expect(page2.entries.map((e) => e.id)).toEqual(['entry-a']);
+
+      // User A deleting shared-id leaves User B's copy intact
+      expect(await repo.deleteEntryById(userAId, 'shared-id')).toBe(true);
+      expect(await repo.deleteEntryById(userAId, 'shared-id')).toBe(false);
+      expect(await repo.clearByUser(userAId)).toBe(2);
+
+      const userBList = await repo.listByUser(userBId, {
+        limit: 10,
+        offset: 0,
+      });
+      expect(userBList.total).toBe(1);
+      expect(userBList.entries[0]?.label).toBe('Bob Prize');
+    });
+  }
+);

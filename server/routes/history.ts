@@ -1,4 +1,5 @@
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import {
   createRequireAuthMiddleware,
   getAuthenticatedUser,
@@ -8,6 +9,7 @@ import {
 import type { NodeEnv } from '../config.js';
 import {
   HistoryValidationError,
+  MAX_HISTORY_BODY_BYTES,
   parseBatchEntriesPayload,
   parseListHistoryQuery,
   parsePostHistoryPayload,
@@ -48,7 +50,40 @@ export interface HistoryClearResponse {
 export interface HistoryRouterDependencies {
   authService: AuthService;
   repository: HistoryRepository;
+  allowedOrigins?: string[] | undefined;
+  maxBodyBytes?: number | undefined;
   nodeEnv?: NodeEnv | undefined;
+}
+
+function isJsonContentType(contentType: string | undefined): boolean {
+  if (!contentType) {
+    return false;
+  }
+  const mediaType = contentType.split(';')[0]?.trim().toLowerCase();
+  return mediaType === 'application/json';
+}
+
+function isAllowedMutationOrigin(
+  originHeader: string | undefined,
+  requestUrl: string,
+  publicUrl: string,
+  allowedOrigins: string[]
+): boolean {
+  if (!originHeader) {
+    return true;
+  }
+
+  for (const candidate of [publicUrl, requestUrl]) {
+    try {
+      if (originHeader === new URL(candidate).origin) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed candidate URL
+    }
+  }
+
+  return allowedOrigins.includes(originHeader);
 }
 
 async function readJsonBody(c: Context<AppEnv>): Promise<unknown> {
@@ -75,10 +110,55 @@ function handleValidationError(
 export function createHistoryRouter({
   authService,
   repository,
+  allowedOrigins = [],
+  maxBodyBytes = MAX_HISTORY_BODY_BYTES,
   nodeEnv,
 }: HistoryRouterDependencies): Hono<AppEnv> {
   const history = new Hono<AppEnv>();
   const requireAuth = createRequireAuthMiddleware(authService, { nodeEnv });
+
+  const enforceMutationOrigin: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const originHeader = c.req.header('origin');
+    if (
+      !isAllowedMutationOrigin(
+        originHeader,
+        c.req.url,
+        authService.config.publicUrl,
+        allowedOrigins
+      )
+    ) {
+      return c.json(
+        { error: 'Forbidden origin', code: 'FORBIDDEN_ORIGIN' },
+        403
+      );
+    }
+    return next();
+  };
+
+  const requireJsonContentType: MiddlewareHandler<AppEnv> = async (c, next) => {
+    if (!isJsonContentType(c.req.header('content-type'))) {
+      return c.json(
+        {
+          error: 'Content-Type must be application/json',
+          code: 'UNSUPPORTED_MEDIA_TYPE',
+        },
+        415
+      );
+    }
+    return next();
+  };
+
+  const enforceBodyLimit = bodyLimit({
+    maxSize: maxBodyBytes,
+    onError: (c) =>
+      c.json(
+        {
+          error: `Request body exceeds maximum size of ${maxBodyBytes} bytes`,
+          code: 'PAYLOAD_TOO_LARGE',
+        },
+        413
+      ),
+  });
 
   history.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
@@ -117,26 +197,73 @@ export function createHistoryRouter({
     return c.json(body, 200);
   });
 
-  history.post('/', async (c) => {
-    const user = getAuthenticatedUser(c);
-    if (!user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    let parsed;
-    try {
-      const rawBody = await readJsonBody(c);
-      parsed = parsePostHistoryPayload(rawBody);
-    } catch (err) {
-      const validationRes = handleValidationError(c, err);
-      if (validationRes) {
-        return validationRes;
+  history.post(
+    '/',
+    enforceMutationOrigin,
+    requireJsonContentType,
+    enforceBodyLimit,
+    async (c) => {
+      const user = getAuthenticatedUser(c);
+      if (!user) {
+        return c.json({ error: 'Unauthorized' }, 401);
       }
-      throw err;
-    }
 
-    if (parsed.kind === 'batch') {
-      const result = await repository.upsertEntries(user.id, parsed.entries);
+      let parsed;
+      try {
+        const rawBody = await readJsonBody(c);
+        parsed = parsePostHistoryPayload(rawBody);
+      } catch (err) {
+        const validationRes = handleValidationError(c, err);
+        if (validationRes) {
+          return validationRes;
+        }
+        throw err;
+      }
+
+      if (parsed.kind === 'batch') {
+        const result = await repository.upsertEntries(user.id, parsed.entries);
+        const body: HistoryBatchSyncResponse = {
+          entries: result.entries,
+          synced: result.synced,
+          inserted: result.inserted,
+          updated: result.updated,
+        };
+        return c.json(body, 200);
+      }
+
+      const result = await repository.upsertEntry(user.id, parsed.entry);
+      const body: HistorySingleUpsertResponse = {
+        entry: result.entry,
+        created: result.created,
+      };
+      return c.json(body, result.created ? 201 : 200);
+    }
+  );
+
+  history.post(
+    '/sync',
+    enforceMutationOrigin,
+    requireJsonContentType,
+    enforceBodyLimit,
+    async (c) => {
+      const user = getAuthenticatedUser(c);
+      if (!user) {
+        return c.json({ error: 'Unauthorized' }, 401);
+      }
+
+      let entries: SpinHistoryEntry[];
+      try {
+        const rawBody = await readJsonBody(c);
+        entries = parseBatchEntriesPayload(rawBody);
+      } catch (err) {
+        const validationRes = handleValidationError(c, err);
+        if (validationRes) {
+          return validationRes;
+        }
+        throw err;
+      }
+
+      const result = await repository.upsertEntries(user.id, entries);
       const body: HistoryBatchSyncResponse = {
         entries: result.entries,
         synced: result.synced,
@@ -145,44 +272,9 @@ export function createHistoryRouter({
       };
       return c.json(body, 200);
     }
+  );
 
-    const result = await repository.upsertEntry(user.id, parsed.entry);
-    const body: HistorySingleUpsertResponse = {
-      entry: result.entry,
-      created: result.created,
-    };
-    return c.json(body, result.created ? 201 : 200);
-  });
-
-  history.post('/sync', async (c) => {
-    const user = getAuthenticatedUser(c);
-    if (!user) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-
-    let entries: SpinHistoryEntry[];
-    try {
-      const rawBody = await readJsonBody(c);
-      entries = parseBatchEntriesPayload(rawBody);
-    } catch (err) {
-      const validationRes = handleValidationError(c, err);
-      if (validationRes) {
-        return validationRes;
-      }
-      throw err;
-    }
-
-    const result = await repository.upsertEntries(user.id, entries);
-    const body: HistoryBatchSyncResponse = {
-      entries: result.entries,
-      synced: result.synced,
-      inserted: result.inserted,
-      updated: result.updated,
-    };
-    return c.json(body, 200);
-  });
-
-  history.delete('/', async (c) => {
+  history.delete('/', enforceMutationOrigin, async (c) => {
     const user = getAuthenticatedUser(c);
     if (!user) {
       return c.json({ error: 'Unauthorized' }, 401);
@@ -193,7 +285,7 @@ export function createHistoryRouter({
     return c.json(body, 200);
   });
 
-  history.delete('/:id', async (c) => {
+  history.delete('/:id', enforceMutationOrigin, async (c) => {
     const user = getAuthenticatedUser(c);
     if (!user) {
       return c.json({ error: 'Unauthorized' }, 401);
