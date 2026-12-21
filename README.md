@@ -2,7 +2,7 @@
 
 > A game-show style decision wheel — customise, spin, and let fate decide.
 
-Vibe Spin is an interactive, browser-based spinning wheel app built for fun and indecision. Create named wheel presets with fully customisable segments (label, weight, colour), spin with satisfying physics-based animation, share your wheel via URL, and track every result in the built-in spin history. The neon-cyberpunk aesthetic makes every spin feel like a TV game show moment.
+Vibe Spin is an interactive, browser-based spinning wheel app built for fun and indecision. Create named wheel presets with fully customisable segments (label, weight, colour), spin with satisfying physics-based animation, share your wheel via URL, and track every result in the built-in spin history. Run it purely in the browser or self-host the full stack with the Node.js/Hono backend, PostgreSQL persistence, and optional OIDC sign-in (Google, GitHub, Apple, Meta).
 
 ---
 
@@ -17,32 +17,123 @@ Vibe Spin is an interactive, browser-based spinning wheel app built for fun and 
 - **Audio & celebration effects** — ticker clicks and winner fanfare (toggle in Settings)
 - **Keyboard shortcut** — press <kbd>Space</kbd> to spin without touching the mouse
 - **Predefined templates** — load curated wheel presets (e.g. "Team Lunch", "Truth or Dare") in one click
-- **Settings persistence** — all preferences are saved to `localStorage` automatically
+- **Self-hosted backend & OIDC auth** — optional PostgreSQL-backed API server with Google, GitHub, Apple, and Meta sign-in
 
 ---
 
 ## Tech Stack
 
-| Layer | Technology |
-|---|---|
-| Framework | React 19 + TypeScript |
-| Build tool | Vite 7 |
-| Animations | Framer Motion 12 |
-| Icons | Lucide React |
-| Unit tests | Vitest 4 |
-| E2E tests | Playwright |
-| Linter | ESLint 9 + TypeScript ESLint |
-| Formatter | Prettier |
-| Package manager | pnpm 10 |
+| Layer           | Technology                       |
+| --------------- | -------------------------------- |
+| Frontend        | React 19 + TypeScript            |
+| Backend         | Node.js 24 + Hono + PostgreSQL   |
+| Build tool      | Vite 7 + TypeScript (`NodeNext`) |
+| Animations      | Framer Motion 12                 |
+| Icons           | Lucide React                     |
+| Unit tests      | Vitest 4                         |
+| E2E tests       | Playwright                       |
+| Linter          | ESLint 9 + TypeScript ESLint     |
+| Formatter       | Prettier                         |
+| Package manager | pnpm 10                          |
 
 ---
 
-## Getting Started
+## Self-Hosting with Docker Compose
+
+The fastest way to run the full self-hosted Vibe Spin stack (frontend SPA + Node/Hono API + PostgreSQL) is Docker Compose.
+
+### Quickstart
+
+1. Copy the example environment file and configure your secrets:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Update at minimum:
+   - `POSTGRES_PASSWORD` — strong database password
+   - `AUTH_STATE_SECRET` — at least 32 random characters (e.g. `openssl rand -hex 32`)
+   - `APP_PUBLIC_URL` — public URL where users access Vibe Spin (e.g. `https://spin.example.com`)
+   - `NODE_ENV=production` (already the default in `docker-compose.yml`)
+
+2. Build and start the stack:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   On startup, the `app` service waits for PostgreSQL to become healthy, automatically runs pending SQL migrations (`AUTO_MIGRATE=true`), and serves both the built SPA (`./build`) and `/api/*` endpoints on port `3001` (or `APP_PORT`).
+
+3. Verify the deployment:
+
+   ```bash
+   curl http://localhost:3001/api/health
+   # {"status":"ok","service":"vibe-spin-api","database":"connected",...}
+   ```
+
+### Standalone Docker Image
+
+Build the multi-stage production image directly from the repository root:
+
+```bash
+docker build -f docker/Dockerfile -t vibe-spin:latest .
+# or use the helper script:
+./docker/build-image.sh
+```
+
+Run it against an existing PostgreSQL database:
+
+```bash
+docker run --rm -p 3001:3001 \
+  -e DATABASE_URL="postgres://user:pass@host:5432/vibespin" \
+  -e AUTO_MIGRATE=true \
+  -e AUTH_STATE_SECRET="$(openssl rand -hex 32)" \
+  -e APP_PUBLIC_URL="https://spin.example.com" \
+  vibe-spin:latest
+```
+
+### Database Migrations
+
+Migrations in `server/db/migrations/` are tracked in `schema_migrations` with SHA-256 checksums and protected by a PostgreSQL advisory lock.
+
+- **Automatic on startup** (default in Docker Compose): set `AUTO_MIGRATE=true`.
+- **Manual with Docker Compose**:
+  ```bash
+  # One-off container (works before `app` is started or when AUTO_MIGRATE=false)
+  docker compose run --rm app node dist/server/db/migrate-cli.js
+  # Or inside a running `app` container
+  docker compose exec app node dist/server/db/migrate-cli.js
+  ```
+- **Manual locally**:
+  ```bash
+  pnpm db:migrate        # development (runs TypeScript directly via tsx)
+  pnpm db:migrate:prod   # production (runs compiled dist/server/db/migrate-cli.js)
+  ```
+
+### OIDC Authentication Callback URLs
+
+All OIDC providers are optional — leave a provider's variables unset to keep it disabled. Register the following callback URLs with your chosen providers, replacing `<APP_PUBLIC_URL>` with your configured `APP_PUBLIC_URL` (for example `https://spin.example.com`):
+
+| Provider | Callback URL                                | Required Env Vars                                                                                                            |
+| -------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Google   | `<APP_PUBLIC_URL>/api/auth/callback/google` | `OIDC_GOOGLE_CLIENT_ID`, `OIDC_GOOGLE_CLIENT_SECRET`                                                                         |
+| GitHub   | `<APP_PUBLIC_URL>/api/auth/callback/github` | `OIDC_GITHUB_CLIENT_ID`, `OIDC_GITHUB_CLIENT_SECRET`                                                                         |
+| Apple    | `<APP_PUBLIC_URL>/api/auth/callback/apple`  | `OIDC_APPLE_CLIENT_ID` + (`OIDC_APPLE_TEAM_ID`, `OIDC_APPLE_KEY_ID`, `OIDC_APPLE_PRIVATE_KEY`) or `OIDC_APPLE_CLIENT_SECRET` |
+| Meta     | `<APP_PUBLIC_URL>/api/auth/callback/meta`   | `OIDC_META_CLIENT_ID`, `OIDC_META_CLIENT_SECRET`                                                                             |
+
+> **HTTPS & Reverse Proxy:** Always terminate TLS in front of Vibe Spin (e.g. Caddy, Nginx, Traefik) in production and set `APP_PUBLIC_URL=https://...`. Sign in with Apple uses cross-site `form_post` callbacks and strictly requires HTTPS.
+
+For full environment variable tables, reverse proxy configurations, step-by-step OIDC setup, and backup/upgrade procedures, see the **[Self-Hosting Guide](docs/self-hosting.md)**.
+
+---
+
+## Local Development
 
 ### Prerequisites
 
-- **Node.js** ≥ 20
-- **pnpm** ≥ 9 (`npm install -g pnpm`)
+- **Node.js** ≥ 20 (Node 24 recommended)
+- **pnpm** ≥ 9 (`corepack enable`)
+- **PostgreSQL** ≥ 15 (optional, only required when running the backend server locally)
 
 ### Installation
 
@@ -52,9 +143,7 @@ cd vibe-spin
 pnpm install
 ```
 
----
-
-## Development
+### Frontend Dev Server
 
 Start the Vite dev server with hot-module replacement:
 
@@ -62,25 +151,48 @@ Start the Vite dev server with hot-module replacement:
 pnpm dev
 ```
 
-The app is served at `http://localhost:5173` by default.
+The app is served at `http://localhost:5173` by default and proxies `/api` requests to `http://localhost:3001` (configurable via `API_PROXY_TARGET`).
+
+### Backend Dev Server (Optional)
+
+1. Start PostgreSQL (for example `docker compose up -d postgres`) and configure `.env` from `.env.example`.
+2. Run database migrations:
+   ```bash
+   pnpm db:migrate
+   ```
+3. Start the Hono API server with watch reload:
+   ```bash
+   pnpm dev:server
+   ```
 
 ---
 
 ## Build
 
-Compile TypeScript and produce an optimised production bundle:
+Compile TypeScript, build the frontend SPA to `build/`, and compile the backend server (plus SQL migrations) to `dist/server/`:
 
 ```bash
-pnpm build
+pnpm run build
 ```
 
-Preview the production build locally:
+Individual build targets:
+
+```bash
+pnpm run build:client   # frontend -> build/
+pnpm run build:server   # backend  -> dist/server/
+```
+
+Preview the compiled frontend locally:
 
 ```bash
 pnpm preview
 ```
 
-Output is written to `dist/`.
+Start the compiled backend server locally (add `STATIC_DIR=./build` to serve the SPA too):
+
+```bash
+STATIC_DIR=./build pnpm start:server
+```
 
 ---
 
@@ -92,7 +204,7 @@ Output is written to `dist/`.
 pnpm test:unit
 ```
 
-Runs all Vitest tests in `src/` once (no watch mode).
+Runs all client (`src/`) and server (`server/`) Vitest unit tests once.
 
 ### End-to-end tests (Playwright)
 
@@ -112,13 +224,13 @@ Executes unit tests and e2e tests sequentially via `scripts/run-tests.js`.
 
 ---
 
-## Linting
+## Linting & Formatting
 
 ```bash
 pnpm lint
 ```
 
-Runs ESLint over `src/**/*.{ts,tsx}` with zero allowed warnings.
+Runs ESLint over `src/**/*.{ts,tsx}` and `server/**/*.ts` with zero allowed warnings.
 
 To auto-format all files with Prettier:
 
@@ -132,34 +244,39 @@ pnpm format
 
 ```
 vibe-spin/
+├── docker/
+│   ├── Dockerfile              # Multi-stage Node 24 production image (SPA + API)
+│   └── build-image.sh          # Helper script to build the Docker image
 ├── docs/
+│   ├── self-hosting.md         # Self-hosting, reverse proxy, and OIDC setup guide
 │   └── plans/                  # Design documents and planning notes
-│       └── 2026-02-19-vibe-spin-design.md
+├── scripts/
+│   ├── copy-server-assets.mjs  # Copies server package.json & SQL migrations into dist/server
+│   └── run-tests.js            # Sequential unit + E2E test runner
+├── server/
+│   ├── auth/                   # OIDC providers, sessions, encrypted OAuth state, middleware
+│   ├── db/
+│   │   ├── migrations/         # Ordered SQL migrations
+│   │   ├── migrate.ts          # Advisory-locked SQL migration runner
+│   │   ├── migrate-cli.ts      # CLI entry point (`pnpm db:migrate` / `db:migrate:prod`)
+│   │   └── pool.ts             # PostgreSQL connection pool and health probe
+│   ├── routes/                 # Hono API route modules (/api/health, /api/auth, ...)
+│   ├── app.ts                  # Hono app assembly (API routes + static SPA serving)
+│   ├── config.ts               # Environment variable loading and validation
+│   └── index.ts                # HTTP server entrypoint with graceful shutdown
 ├── src/
 │   ├── components/             # React UI components
-│   │   ├── Wheel.tsx           # SVG spinning wheel
-│   │   ├── SegmentTable.tsx    # Segment editor (label, weight, colour)
-│   │   ├── PalettesPanel.tsx   # Colour palette management
-│   │   ├── HistoryDrawer.tsx   # Spin history drawer
-│   │   ├── WheelsDrawer.tsx    # Wheel management drawer
-│   │   ├── TemplatesModal.tsx  # Predefined wheel templates
-│   │   ├── SettingsModal.tsx   # App settings (audio, spin duration)
-│   │   └── Modal.tsx           # Base modal wrapper
-│   ├── data/
-│   │   ├── palettes.ts         # Built-in colour palettes
-│   │   └── templates.ts        # Built-in wheel templates
-│   ├── hooks/
-│   │   ├── useWheels.ts        # Wheel CRUD and active-wheel state
-│   │   ├── useSegments.ts      # Per-segment state helpers
-│   │   ├── useSpinHistory.ts   # Spin result tracking
-│   │   ├── usePalettes.ts      # Palette state and persistence
-│   │   └── useAudio.ts         # Sound effects and audio settings
+│   ├── data/                   # Built-in colour palettes and wheel templates
+│   ├── hooks/                  # React state hooks
 │   ├── utils/                  # Pure utility functions
 │   ├── App.tsx                 # Root component and orchestration
 │   └── styles.css              # Global CSS (neon-cyberpunk theme)
 ├── tests/                      # Playwright e2e test specs
+├── docker-compose.yml          # Full-stack Compose definition (app + Postgres)
+├── .env.example                # Documented environment variable template
 ├── index.html                  # Vite HTML entry point
 ├── vite.config.ts
+├── tsconfig.server.json
 ├── playwright.config.ts
 └── package.json
 ```
