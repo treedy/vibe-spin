@@ -26,12 +26,13 @@ import { Celebration } from './components/Celebration';
 import {
   Share2,
   Settings,
-  User,
   Menu,
   X,
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react';
+import { AuthProvider, useOptionalAuthContext } from './context/AuthContext';
+import { AuthControl } from './components/AuthControl';
 
 const RESET_TOAST_DURATION = 5000;
 const COPIED_TOAST_DURATION = 2000;
@@ -72,7 +73,7 @@ const SettingsModal = lazy(() =>
   }))
 );
 
-export default function App() {
+function AppContent() {
   const {
     wheels,
     activeId,
@@ -439,9 +440,10 @@ export default function App() {
     if (event.code !== 'Space') return;
     const target = event.target as HTMLElement | null;
     const tag = target?.tagName;
-    if (tag && ['INPUT', 'TEXTAREA', 'BUTTON'].includes(tag)) return;
+    if (tag && ['INPUT', 'TEXTAREA', 'BUTTON', 'A'].includes(tag)) return;
     if (
       target?.isContentEditable ||
+      target?.closest('[role="dialog"]') ||
       isSpinningRef.current ||
       isPendingRef.current
     ) {
@@ -512,9 +514,7 @@ export default function App() {
           <button className="new-wheel-btn" onClick={createWheel}>
             New Wheel
           </button>
-          <button className="avatar-btn">
-            <User size={18} />
-          </button>
+          <AuthControl />
           <button
             className="hamburger-btn"
             aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
@@ -877,5 +877,17 @@ export default function App() {
 
       <Celebration isCelebrating={isCelebrating} />
     </div>
+  );
+}
+
+export default function App() {
+  const existingAuth = useOptionalAuthContext();
+  if (existingAuth) {
+    return <AppContent />;
+  }
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
   );
 }
