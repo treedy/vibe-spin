@@ -155,7 +155,16 @@ The app is served at `http://localhost:5173` by default and proxies `/api` reque
 
 ### Backend Dev Server (Optional)
 
-1. Start PostgreSQL (for example `docker compose up -d postgres`) and configure `.env` from `.env.example`.
+1. Start a local PostgreSQL instance reachable on `localhost:5432` (note: `docker-compose.yml` keeps Postgres internal-only for production hardening) and configure `.env` from `.env.example`:
+   ```bash
+   docker run -d --name vibespin-dev-postgres \
+     -e POSTGRES_USER=vibespin \
+     -e POSTGRES_PASSWORD=vibespin \
+     -e POSTGRES_DB=vibespin \
+     -p 127.0.0.1:5432:5432 \
+     postgres:17-alpine
+   cp .env.example .env
+   ```
 2. Run database migrations:
    ```bash
    pnpm db:migrate

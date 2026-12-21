@@ -106,6 +106,7 @@ All variables are documented in [`.env.example`](../.env.example).
 | `NODE_ENV`     | `production`      | `development`    | `development`, `production`, or `test`. Controls default `COOKIE_SECURE` and error logging.      |
 | `HOST`         | `0.0.0.0`         | `0.0.0.0`        | Bind address inside the container.                                                               |
 | `PORT`         | `3001`            | `3001`           | Internal HTTP port listened on by the Node/Hono server.                                          |
+| `APP_BIND`     | `0.0.0.0`         | —                | Host bind IP for `docker-compose.yml` (set `127.0.0.1` behind a local reverse proxy).            |
 | `APP_PORT`     | `3001`            | —                | Host port mapped to `PORT` in `docker-compose.yml`.                                              |
 | `STATIC_DIR`   | `./build`         | unset            | Directory containing built frontend assets (`build/`). Relative paths resolve from `/app`.       |
 | `AUTO_MIGRATE` | `true`            | `false`          | Automatically apply pending SQL migrations on server startup.                                    |
@@ -177,6 +178,7 @@ If you prefer explicit migration steps (e.g. `AUTO_MIGRATE=false` in production)
 In production, run Vibe Spin behind a TLS-terminating reverse proxy so cookies remain `Secure` and OIDC providers accept your callback URLs.
 
 - Set `APP_PUBLIC_URL=https://spin.example.com` (no trailing slash needed; trailing slashes are trimmed automatically).
+- Set `APP_BIND=127.0.0.1` in `.env` when running the reverse proxy on the same host so the container port is not exposed directly to the public network.
 - Keep `NODE_ENV=production` and `COOKIE_SECURE=true` (the default in production).
 - Set a persistent `AUTH_STATE_SECRET` (`openssl rand -hex 32`) so in-flight OAuth logins survive container restarts and work across replicas.
 - If exposing only on localhost/LAN without HTTPS for testing, note that browsers allow `Secure` cookies on `http://localhost`, but plain HTTP on a LAN IP requires setting `COOKIE_SECURE=false` (not recommended for public deployments, and incompatible with Apple Sign In).
@@ -296,10 +298,10 @@ Pending migrations run automatically on startup when `AUTO_MIGRATE=true`.
 
 ```bash
 # Backup
-docker compose exec -T postgres pg_dump -U "${POSTGRES_USER:-vibespin}" "${POSTGRES_DB:-vibespin}" > vibespin-backup.sql
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > vibespin-backup.sql
 
 # Restore (into a fresh database)
-docker compose exec -T postgres psql -U "${POSTGRES_USER:-vibespin}" "${POSTGRES_DB:-vibespin}" < vibespin-backup.sql
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"' < vibespin-backup.sql
 ```
 
 ### Stopping & Resetting
