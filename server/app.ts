@@ -12,8 +12,13 @@ import {
   type ServerConfig,
 } from './config.js';
 import type { Queryable } from './db/pool.js';
+import {
+  PostgresHistoryRepository,
+  type HistoryRepository,
+} from './history/index.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createHealthRouter } from './routes/health.js';
+import { createHistoryRouter } from './routes/history.js';
 
 export interface AppDependencies {
   db: Queryable;
@@ -23,6 +28,7 @@ export interface AppDependencies {
   };
   healthCheckTimeoutMs?: number | undefined;
   authService?: AuthService | undefined;
+  historyRepository?: HistoryRepository | undefined;
 }
 
 function isApiPath(path: string): boolean {
@@ -34,6 +40,7 @@ export function createApp({
   config,
   healthCheckTimeoutMs,
   authService: providedAuthService,
+  historyRepository: providedHistoryRepository,
 }: AppDependencies): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
@@ -78,6 +85,19 @@ export function createApp({
   app.route(
     '/api/auth',
     createAuthRouter(authService, { allowedOrigins, nodeEnv: config.nodeEnv })
+  );
+
+  const historyRepository =
+    providedHistoryRepository ?? new PostgresHistoryRepository(db);
+
+  app.route(
+    '/api/history',
+    createHistoryRouter({
+      authService,
+      repository: historyRepository,
+      allowedOrigins,
+      nodeEnv: config.nodeEnv,
+    })
   );
 
   if (config.staticDir) {
