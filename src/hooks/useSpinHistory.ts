@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { generateId } from '../utils/id';
 
 export interface SpinEntry {
   id: string;
@@ -30,10 +31,10 @@ export function useSpinHistory() {
   const addEntry = useCallback((entry: Omit<SpinEntry, 'id' | 'ts'>) => {
     const newEntry: SpinEntry = {
       ...entry,
-      id: crypto.randomUUID(),
+      id: generateId(),
       ts: Date.now(),
     };
-    setHistory(prev => {
+    setHistory((prev) => {
       const updated = [newEntry, ...prev].slice(0, MAX_ENTRIES);
       saveHistory(updated);
       return updated;
