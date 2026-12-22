@@ -17,7 +17,8 @@ Vibe Spin is an interactive, browser-based spinning wheel app built for fun and 
 - **Audio & celebration effects** — ticker clicks and winner fanfare (toggle in Settings)
 - **Keyboard shortcut** — press <kbd>Space</kbd> to spin without touching the mouse
 - **Predefined templates** — load curated wheel presets (e.g. "Team Lunch", "Truth or Dare") in one click
-- **Self-hosted backend & OIDC auth** — optional PostgreSQL-backed API server with Google, GitHub, Apple, and Meta sign-in
+- **Settings persistence** — all preferences are saved to `localStorage` automatically
+- **Self-hosted backend & OIDC auth** — optional PostgreSQL-backed API server with Google, GitHub, Apple, and Meta sign-in (see [docs/authentication.md](docs/authentication.md))
 
 ---
 
@@ -257,7 +258,8 @@ vibe-spin/
 │   ├── Dockerfile              # Multi-stage Node 24 production image (SPA + API)
 │   └── build-image.sh          # Helper script to build the Docker image
 ├── docs/
-│   ├── self-hosting.md         # Self-hosting, reverse proxy, and OIDC setup guide
+│   ├── authentication.md       # OIDC provider & authentication setup guide
+│   ├── self-hosting.md         # Self-hosting, reverse proxy, and Docker guide
 │   └── plans/                  # Design documents and planning notes
 ├── scripts/
 │   ├── copy-server-assets.mjs  # Copies server package.json & SQL migrations into dist/server
