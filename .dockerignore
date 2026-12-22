@@ -1,0 +1,49 @@
+# Git & editor metadata
+.git
+.gitignore
+.gitattributes
+.github
+.husky
+.devcontainer
+.agents
+.claude
+.playwright-cli
+
+# Dependencies & caches
+node_modules
+.pnpm-store
+.vite
+.eslintcache
+.stylelintcache
+*.tsbuildinfo
+
+# Build & test outputs
+build
+dist
+coverage
+test-results
+playwright-report
+blob-report
+temp_screenshots
+*.log
+
+# Local environment secrets
+.env
+.env.*
+
+# Tests, docs, and non-runtime files
+tests
+docs
+brand_assets
+docker
+docker-compose*.yml
+docker-compose*.yaml
+compose*.yml
+compose*.yaml
+playwright.config.ts
+eslint.config.cjs
+.prettierrc
+.prettierignore
+AGENTS.md
+README.md
+skills-lock.json
