@@ -1,0 +1,99 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":configMigration",
+    "security:minimumReleaseAgeNpm"
+  ],
+  "timezone": "UTC",
+  "schedule": ["* 0-5 * * 1"],
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "separateMajorMinor": true,
+  "postUpdateOptions": ["pnpmDedupe"],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 0-5 * * 1"],
+    "addLabels": ["lockfile-maintenance"]
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "addLabels": ["security"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Keep Corepack pnpm version in docker/Dockerfile aligned with package.json packageManager",
+      "managerFilePatterns": ["/^docker/Dockerfile$/"],
+      "matchStrings": [
+        "corepack prepare pnpm@(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "datasourceTemplate": "npm",
+      "depNameTemplate": "pnpm",
+      "packageNameTemplate": "pnpm",
+      "depTypeTemplate": "packageManager"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Pin and group pnpm packageManager updates across package.json and docker/Dockerfile",
+      "matchDepTypes": ["packageManager"],
+      "matchPackageNames": ["pnpm"],
+      "rangeStrategy": "pin",
+      "groupName": "package manager (pnpm)",
+      "addLabels": ["tooling"]
+    },
+    {
+      "description": "Preserve minimum engine range constraints in package.json",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["engines"],
+      "rangeStrategy": "widen"
+    },
+    {
+      "description": "Pin and group Node.js runtime updates in GitHub Actions workflows",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["uses-with"],
+      "matchPackageNames": ["actions/node-versions"],
+      "rangeStrategy": "pin",
+      "groupName": "Node.js (CI)",
+      "addLabels": ["ci"]
+    },
+    {
+      "description": "Group non-major development dependency updates",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "devDependencies (non-major)",
+      "addLabels": ["dev-dependencies"]
+    },
+    {
+      "description": "Group non-major production dependency updates",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dependencies (non-major)"
+    },
+    {
+      "description": "Label major updates and require manual approval via Dependency Dashboard",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true,
+      "addLabels": ["major"]
+    },
+    {
+      "description": "Group non-major GitHub Actions and runner updates",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action", "github-runner"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "GitHub Actions",
+      "addLabels": ["ci"]
+    },
+    {
+      "description": "Group non-major Docker and Docker Compose image updates",
+      "matchManagers": ["dockerfile", "docker-compose"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "Docker images",
+      "addLabels": ["docker"]
+    }
+  ]
+}
