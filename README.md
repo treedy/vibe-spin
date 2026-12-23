@@ -259,6 +259,7 @@ vibe-spin/
 │   └── build-image.sh          # Helper script to build the Docker image
 ├── docs/
 │   ├── authentication.md       # OIDC provider & authentication setup guide
+│   ├── renovate.md             # Renovate dependency automation & onboarding guide
 │   ├── self-hosting.md         # Self-hosting, reverse proxy, and Docker guide
 │   └── plans/                  # Design documents and planning notes
 ├── scripts/
@@ -289,6 +290,7 @@ vibe-spin/
 ├── vite.config.ts
 ├── tsconfig.server.json
 ├── playwright.config.ts
+├── renovate.json               # Renovate bot dependency update rules
 └── package.json
 ```
 
@@ -311,6 +313,10 @@ vibe-spin/
 4. Open a **Pull Request** against `main` with a clear description of the change.
 
 Please keep PRs focused — one feature or fix per PR makes review faster and merges cleaner.
+
+### Dependency Updates
+
+Automated dependency, GitHub Actions, Docker, and `pnpm` updates are managed by Mend Renovate via [`renovate.json`](renovate.json). See [docs/renovate.md](docs/renovate.md) for the configuration summary, onboarding steps, and Dependency Dashboard workflow.
 
 ---
 
