@@ -94,7 +94,16 @@ function AppContent() {
     reorderSegments,
     setSegments,
   } = useWheels();
-  const { history, addEntry, clearHistory } = useSpinHistory();
+  const {
+    history,
+    addEntry,
+    deleteEntry,
+    clearHistory,
+    syncStatus,
+    pendingCount,
+    isInitialSync,
+    syncNow,
+  } = useSpinHistory();
   const { palettes, createPalette, deletePalette, getColorsForSegments } =
     usePalettes();
   const [rotation, setRotation] = useState(0);
@@ -774,6 +783,11 @@ function AppContent() {
           onClose={() => setHistoryOpen(false)}
           history={history}
           onClearHistory={clearHistory}
+          onDeleteEntry={deleteEntry}
+          syncStatus={syncStatus}
+          isInitialSync={isInitialSync}
+          pendingCount={pendingCount}
+          onRetrySync={syncNow}
         />
 
         <WheelsDrawer

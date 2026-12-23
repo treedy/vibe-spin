@@ -51,9 +51,10 @@ describe('App auth integration', () => {
   });
 
   test('renders signed-in user in App .avatar-btn and supports signing out', async () => {
-    vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        createJsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return createJsonResponse({
           authenticated: true,
           user: {
             id: 'u-1',
@@ -63,9 +64,22 @@ describe('App auth integration', () => {
             providers: ['github'],
           },
           providers: ['google', 'github'],
-        })
-      )
-      .mockResolvedValueOnce(createJsonResponse({ ok: true }, 200));
+        });
+      }
+      if (url.startsWith('/api/history')) {
+        return createJsonResponse({
+          entries: [],
+          total: 0,
+          limit: 200,
+          offset: 0,
+          hasMore: false,
+        });
+      }
+      if (url === '/api/auth/logout') {
+        return createJsonResponse({ ok: true }, 200);
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
 
     render(<App />);
 
